@@ -1,0 +1,11 @@
+# Shared Codacy configuration, kept in yieldstreet/platform-llm at sync/backend/.codacy.yaml and synced into
+# every repo tagged type=backend. Edit it in platform-llm: the next sync overwrites every copy.
+#
+# Test code is left out of Codacy's analysis: it is deliberately repetitive and branchy, so counting it
+# inflates the complexity gate without saying anything about production code.
+exclude_paths:
+  - "**/Test*.java"
+  - "**/*Test.java"
+  - "**/*Tests.java"
+  - "**/test/**"
+  - "**/tests/**"
