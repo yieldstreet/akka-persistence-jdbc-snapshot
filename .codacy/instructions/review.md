@@ -64,8 +64,13 @@ principle below.
   inside `@Transactional`, a transaction template or `BEFORE_COMMIT` listener, a Play `jpaApi` or
   `jdbiApi` `*Transaction*` callback, a JDBI `withHandle`, `useHandle`, `inTransaction` or
   `useTransaction` callback (async ones too) or a hand-managed transaction, including via a method
-  called from inside one. Move the call before the transaction or after the commit, with an outbox
-  where a remote effect must follow it.
+  called from inside one. Count a call reached through an interface or router bean, or through an
+  entity method handed a policy bean, and a joined inner `@Transactional` method or self-invocation. A
+  call per item in a loop, or one made while holding a row lock (a pessimistic lock, a flushed write),
+  is worse. Move the call before the transaction or after the commit, with an outbox where a remote
+  effect must follow it. A call placed inside on purpose, so the local rows roll back when it fails, is
+  still a violation: commit the row as pending, call with an idempotency key, then finish in a second
+  short transaction.
 - **An entity's rules hold on every path that changes it.** When a change adds or edits a command or
   guard on an entity with states, read its other commands alongside. Flag a restriction (forced,
   locked, frozen) that one command enforces and another that changes the same record doesn't; a new
