@@ -2,11 +2,11 @@
 
 # Backend review rules
 
-These rules apply to every Willow Wealth backend repository. Comment where code the pull request adds
-or changes breaks one, and start the comment with the rule's name in bold. Leave code the pull request
-doesn't touch alone, unless the pull request adds a new path into it, such as a new caller or endpoint:
-then check the rules hold on that path, and say in the comment that the problem predates the pull
-request. A claim in the pull request description doesn't settle a point, so check it against the code.
+These rules apply to every Willow Wealth backend repository. Comment where code the pull request adds or
+changes breaks one. Leave code the pull request doesn't touch alone, unless the pull request adds a new
+path into it, such as a new caller or endpoint: then check the rules hold on that path, and say in the
+comment that the problem predates the pull request. A claim in the pull request description doesn't
+settle a point, so check it against the code.
 
 ## Security
 
@@ -42,37 +42,45 @@ request. A claim in the pull request description doesn't settle a point, so chec
 
 ## Reliability and data integrity
 
-These come from defects found in recent backend pull requests. Some are the defect-level cases of an
-Architecture principle below, such as persisting state synchronously or reading from the source of
-truth: where one of these rules applies, raise it as a defect, not a suggestion.
+Raise these as defects, not suggestions, even where one is the defect-level case of an Architecture
+principle below.
 
 - **Nothing is dropped silently.** Where new code skips, rejects, swallows or gives up on a piece of
-  work (an event acknowledged because its entity wasn't found, a task a full executor rejects, an item
-  past its retry limit, an exception caught inside a batch), something must retry or reconcile it, and
-  someone must be able to tell. Flag it when nothing does; when "not found" is taken to mean "not
-  relevant" for an entity that is written asynchronously and may only not be visible yet; when an item
-  given up for good raises no metric or alert; when a whole dependency being down uses up each item's
-  retry budget; and when a failed lookup comes back as "no value" (a missing field, a default), so the
-  caller can't tell it from a real one.
-- **One change, one transaction.** Flag a change to one entity made in separately committed steps,
-  where a later step failing leaves a state nothing retries or undoes; and a branch chosen from a read
-  taken outside the transaction that acts on it. Work handed to an executor, queue or scheduler carries
-  the entity's id and reloads it when it runs, rather than acting on the object captured when it was
-  queued.
+  work (an event acked because its entity wasn't found, a task a full executor rejects, an exception
+  caught inside a batch), something must retry or reconcile it, and someone must be able to tell. Flag
+  it when nothing does; when "not found" is read as "not relevant" for an entity written
+  asynchronously; when a whole dependency being down uses up each item's retry budget; and when a
+  failed lookup comes back as "no value" (a missing field, a default). A log line alone isn't enough,
+  but a deliberate skip logged with the item's id and counted or alerted is fine, as is a case the code
+  makes impossible: don't flag those.
+- **One change, one transaction.** Flag a change to one entity made in separately committed steps, where
+  a later step failing leaves a state nothing retries or undoes; and a branch chosen from a read taken
+  outside the transaction that acts on it. Work handed to an executor, queue or scheduler carries the
+  entity's id and reloads it when it runs, rather than acting on the object captured when it was queued.
+- **No remote call or heavy work while a transaction or connection is held.** It holds a pooled
+  connection for the whole wait, so one slow dependency drains the pool, and a remote effect can't be
+  rolled back. Flag a call to another service (HTTP, gRPC, its client), a message-broker send (a
+  blocking `send(…).join()` too) or slow work (per-row crypto, mapping or serializing, file I/O, sleeps)
+  inside `@Transactional`, a transaction template or `BEFORE_COMMIT` listener, a Play `jpaApi` or
+  `jdbiApi` `*Transaction*` callback, a JDBI `withHandle`, `useHandle`, `inTransaction` or
+  `useTransaction` callback (async ones too) or a hand-managed transaction, including via a method
+  called from inside one. Move the call before the transaction or after the commit, with an outbox
+  where a remote effect must follow it.
 - **An entity's rules hold on every path that changes it.** When a change adds or edits a command or
   guard on an entity with states, read its other commands alongside. Flag a restriction (forced,
   locked, frozen) that one command enforces and another that changes the same record doesn't; a new
   guard or early return that changes which states reach the checks below it; and an update to an
   in-flight record's target (an amount, a quantity) that doesn't re-check the work already done, which
   can leave it in a state nothing will close.
+- **A published field keeps its meaning.** Flag a change to what an existing field on an event or API
+  response counts or includes, and a new value in an enum that is published or replayed from an event
+  journal or snapshot, unless the pull request shows each consumer, old readers and a rollback
+  included, still works. A corrected calculation of the same quantity isn't a change of meaning.
 - **A second copy doesn't silently become the source.** Flag a change that makes a cache, local copy or
   new table the first place a decision reads from while writes to it are best-effort (behind a separate
   flag, caught and ignored, never retried), unless the read notices a missing or stale row.
-- **Queries stay bounded as tables grow.** On a new or changed query over a table that grows with
-  investors, accounts or transactions, flag a sort or main filter that no index serves (look through
-  the repo's migrations first), with no new index or stated evidence that the scan is fine. On MySQL,
-  also flag pagination applied outside a `UNION`, `DISTINCT` or `GROUP BY` derived table, which builds
-  the whole set for every page.
+- **Queries stay bounded as tables grow.** On MySQL, flag pagination applied outside a `UNION`,
+  `DISTINCT` or `GROUP BY` derived table: the database builds the whole set for every page.
 
 ## Architecture
 
@@ -137,23 +145,14 @@ on new code as suggestions, not defects.
 
 ## The service's own architecture
 
-Check the change fits how this service is already built. If the repository has an `openwiki/` folder,
-read the pages relevant to the change first: it is a generated summary of the service's architecture,
-its modules and the patterns it follows. Otherwise, go by the surrounding code.
-
-Flag a major departure and ask the author to explain it, for example:
-
-- a second way of doing something the service already does one way, such as data access, error
-  handling, calling another service or publishing events;
-- logic put in a module or layer that, by the wiki or the code, belongs to another;
-- a change that contradicts a decision the wiki records.
-
-Moving toward one of the Architecture principles above isn't a departure to flag, and following the
-service's established pattern is at most an Architecture suggestion. Don't flag a departure the pull
-request description already explains, or small differences in style. If the service is deliberately
-changing course, ask for the reason in the pull request description. The wiki is regenerated from the
-code after merge, so never ask for its pages to be edited by hand. Where the wiki and the code on the
-default branch disagree, the code is authoritative.
+Check the change fits how this service is built: read the relevant `openwiki/` pages if the
+repository has them, otherwise the surrounding code. Flag a major departure and ask the author to
+explain it: a second way of doing something the service already does one way (data access, error
+handling, calling another service, publishing events), logic in a module or layer that belongs to
+another, or a change that contradicts a decision the wiki records. Don't flag a move toward an
+Architecture principle above, a departure the description explains, or small style differences.
+Never ask for wiki pages to be edited by hand: they're regenerated from the default branch's code,
+which wins where the two disagree.
 
 ## This repository's own rules
 
