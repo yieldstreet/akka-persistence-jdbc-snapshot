@@ -3,9 +3,15 @@
 #
 # Test code is left out of Codacy's analysis: it is deliberately repetitive and branchy, so counting it
 # inflates the complexity gate without saying anything about production code.
+#
+# Patterns use Java glob syntax, where "**/test/**" only matches a test/ folder below another folder
+# (src/test/...). Play-layout repos keep their tests in test/ at the repository root, which needs
+# "test/**" as well.
 exclude_paths:
   - "**/Test*.java"
   - "**/*Test.java"
   - "**/*Tests.java"
   - "**/test/**"
   - "**/tests/**"
+  - "test/**"
+  - "tests/**"
